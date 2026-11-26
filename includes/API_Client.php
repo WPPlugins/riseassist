@@ -11,10 +11,7 @@ class Rise_AI_API_Client {
     private $token_expires;
 
     public function __construct() {
-        $api_prefix = defined('RISE_AI_API_PREFIX') ? RISE_AI_API_PREFIX : 'api';
-        $api_url = defined('RISE_AI_API_URL')
-            ? RISE_AI_API_URL
-            : 'https://riseai.ai/' . $api_prefix;
+        $api_url = RISE_AI_API_URL;
         $this->api_url = rtrim($api_url, '/');
         $this->token = get_option('riseai_token');
         $this->refresh_token = get_option('riseai_refresh_token');

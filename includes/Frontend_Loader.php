@@ -8,7 +8,7 @@ class Rise_AI_Frontend_Loader {
     private $boot_js_url;
 
     public function __construct() {
-        $this->boot_js_url = defined('RISE_AI_BOOT_URL') ? RISE_AI_BOOT_URL : 'https://app.riseai.ai/boot.js';
+        $this->boot_js_url = RISE_AI_BOOT_URL;
 
         add_action('wp_enqueue_scripts', [$this, 'enqueue_widget']);
         add_action('rest_api_init', [$this, 'register_cart_route']);

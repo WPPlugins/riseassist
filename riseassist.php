@@ -2,7 +2,7 @@
 /**
  * Plugin Name: RISEAssist – AI Chat Assistant for RISE AI
  * Description: Connect your site to RISE AI to answer customer messages, book appointments, and recover abandoned carts.
- * Version: 1.0.2
+ * Version: 1.0.3
  * Requires at least: 5.0
  * Requires PHP: 7.4
  * Author: RISE AI Technologies Pty Ltd
@@ -16,14 +16,20 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('RISE_AI_VERSION', '1.0.2');
+define('RISE_AI_VERSION', '1.0.3');
 
+// The only place RISE AI URLs live in the plugin. The WordPress.org build always
+// talks to production; a staging or local test site overrides these constants
+// in wp-config.php (RISE_AI_APP_URL alone moves boot.js and the dashboard links).
+if (!defined('RISE_AI_APP_URL')) {
+    define('RISE_AI_APP_URL', 'https://app.riseai.ai');
+}
 if (!defined('RISE_AI_API_URL')) {
     $rise_ai_api_prefix = defined('RISE_AI_API_PREFIX') ? RISE_AI_API_PREFIX : 'api';
     define('RISE_AI_API_URL', 'https://riseai.ai/' . $rise_ai_api_prefix);
 }
 if (!defined('RISE_AI_BOOT_URL')) {
-    define('RISE_AI_BOOT_URL', 'https://app.riseai.ai/boot.js');
+    define('RISE_AI_BOOT_URL', RISE_AI_APP_URL . '/boot.js');
 }
 
 require_once plugin_dir_path(__FILE__) . 'includes/API_Client.php';

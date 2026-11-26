@@ -1031,7 +1031,7 @@ class Rise_AI_Admin_Page {
                         </form>
                         <p class="rise-ai-signup-hint" style="margin-top:20px;">
                             Don&rsquo;t have a code? In RISE AI, open
-                            <a href="https://app.riseai.ai/integrations" target="_blank" rel="noopener noreferrer">Integrations</a>
+                            <a href="<?php echo esc_url(RISE_AI_APP_URL . '/integrations'); ?>" target="_blank" rel="noopener noreferrer">Integrations</a>
                             and click Connect on the WordPress card.
                         </p>
                         <p class="rise-ai-signup-hint" style="margin-top:12px;">
@@ -1195,7 +1195,7 @@ class Rise_AI_Admin_Page {
                             </div>
 
                             <div class="rise-ai-forgot">
-                                <a href="https://app.riseai.ai/auth/forgot-password"
+                                <a href="<?php echo esc_url(RISE_AI_APP_URL . '/auth/forgot-password'); ?>"
                                    target="_blank" rel="noopener noreferrer">Forgot Password</a>
                             </div>
 
@@ -1204,7 +1204,7 @@ class Rise_AI_Admin_Page {
 
                         <div class="rise-ai-signup-hint">
                             Don&rsquo;t have an account?
-                            <a href="https://app.riseai.ai/auth/register"
+                            <a href="<?php echo esc_url(RISE_AI_APP_URL . '/auth/register'); ?>"
                                target="_blank" rel="noopener noreferrer">Sign Up</a>
                         </div>
 
