@@ -2,7 +2,7 @@
 /**
  * Plugin Name: RISEAssist – AI Chat Assistant for RISE AI
  * Description: Connect your site to RISE AI to answer customer messages, book appointments, and recover abandoned carts.
- * Version: 1.0.0
+ * Version: 1.0.2
  * Requires at least: 5.0
  * Requires PHP: 7.4
  * Author: RISE AI Technologies Pty Ltd
@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('RISE_AI_VERSION', '1.0.0');
+define('RISE_AI_VERSION', '1.0.2');
 
 if (!defined('RISE_AI_API_URL')) {
     $rise_ai_api_prefix = defined('RISE_AI_API_PREFIX') ? RISE_AI_API_PREFIX : 'api';
