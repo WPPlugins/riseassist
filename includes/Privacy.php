@@ -95,11 +95,20 @@ class Rise_AI_Privacy {
             $removed = true;
         }
 
+        $done = count($orders) < self::ORDERS_PER_PAGE;
+        // This only clears the RISE AI keys stored in WooCommerce orders.
+        // Chats, visitor sessions and synced orders live in the connected
+        // RISE AI workspace, so say so instead of reporting a complete
+        // erasure (WP-PRIV-01).
+        $retained = $done && (bool) get_option('riseai_workspace_id');
+
         return [
             'items_removed' => $removed,
-            'items_retained' => false,
-            'messages' => [],
-            'done' => count($orders) < self::ORDERS_PER_PAGE,
+            'items_retained' => $retained,
+            'messages' => $retained
+                ? [__('RISE AI may still hold this customer\'s chat conversations, visitor sessions and synced orders. Delete them from your RISE AI workspace to complete the request.', 'riseassist')]
+                : [],
+            'done' => $done,
         ];
     }
 

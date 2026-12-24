@@ -139,8 +139,41 @@ class Rise_AI_Frontend_Loader {
         register_rest_route('rise-ai/v1', '/cart', [
             'methods' => 'GET',
             'callback' => [$this, 'get_cart_snapshot'],
-            'permission_callback' => '__return_true',
+            'permission_callback' => [$this, 'allow_same_site_cart_request'],
         ]);
+    }
+
+    /**
+     * Only this site's own pages may read the cart (WP-08). Browsers send an
+     * Origin header on cross-site requests; one that is not this site is
+     * refused, so the endpoint does not rely on SameSite cookie defaults.
+     * Requests without an Origin (same-origin GETs) are allowed.
+     *
+     * @param \WP_REST_Request $request
+     * @return true|\WP_Error
+     */
+    public function allow_same_site_cart_request($request) {
+        $origin = $request->get_header('origin');
+        if (empty($origin)) {
+            return true;
+        }
+
+        $normalize = function ($url) {
+            $host = wp_parse_url($url, PHP_URL_HOST);
+            return is_string($host) ? preg_replace('/^www\./', '', strtolower($host)) : '';
+        };
+        $origin_host = $normalize($origin);
+        foreach ([home_url(), site_url()] as $own) {
+            if ($origin_host !== '' && $origin_host === $normalize($own)) {
+                return true;
+            }
+        }
+
+        return new \WP_Error(
+            'riseai_cart_forbidden',
+            __('The cart can only be read by this site.', 'riseassist'),
+            ['status' => 403]
+        );
     }
 
     /**

@@ -4,7 +4,7 @@ Tags: ai chat, chatbot, live chat, customer support, woocommerce
 Requires at least: 5.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0.3
+Stable tag: 1.0.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -97,6 +97,15 @@ The widget stores a visitor identifier (the `riseai_visitor_*` cookie, plus brow
 
 == Changelog ==
 
+= 1.0.5 =
+* Notices from other plugins no longer appear on the RISEAssist screen.
+
+= 1.0.4 =
+* Security: the cart endpoint refuses cross-site requests.
+* Security: verification tokens and notices are kept out of admin URLs; a pairing code filled in from a link needs a confirmation tick.
+* Privacy: legacy session tokens are kept out of autoload and cleared on pairing.
+* Uninstall revokes RISE AI's WooCommerce keys and cleans every site on a multisite network.
+
 = 1.0.3 =
 * Dashboard links and the chat loader now follow the RISE_AI_APP_URL setting, so test sites can point the plugin at a non-production RISE AI environment.
 
@@ -116,6 +125,12 @@ The widget stores a visitor identifier (the `riseai_visitor_*` cookie, plus brow
 * Privacy policy text and personal data export and erase.
 
 == Upgrade Notice ==
+
+= 1.0.5 =
+Tidier RISEAssist screen. No changes to how the plugin works.
+
+= 1.0.4 =
+Security and privacy fixes. Recommended for all sites.
 
 = 1.0.3 =
 Internal configuration change. No changes for existing sites.

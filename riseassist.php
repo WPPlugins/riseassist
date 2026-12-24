@@ -2,7 +2,7 @@
 /**
  * Plugin Name: RISEAssist – AI Chat Assistant for RISE AI
  * Description: Connect your site to RISE AI to answer customer messages, book appointments, and recover abandoned carts.
- * Version: 1.0.3
+ * Version: 1.0.5
  * Requires at least: 5.0
  * Requires PHP: 7.4
  * Author: RISE AI Technologies Pty Ltd
@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('RISE_AI_VERSION', '1.0.3');
+define('RISE_AI_VERSION', '1.0.5');
 
 // The only place RISE AI URLs live in the plugin. The WordPress.org build always
 // talks to production; a staging or local test site overrides these constants
@@ -102,9 +102,11 @@ add_action('admin_notices', 'rise_ai_legacy_plugin_notice');
 
 register_activation_hook(__FILE__, 'rise_ai_activate');
 function rise_ai_activate() {
-    add_option('riseai_token', '', '', 'yes');
-    add_option('riseai_refresh_token', '', '', 'yes');
-    add_option('riseai_token_expires', '', '', 'yes');
+    // Account-wide RISE session tokens: never autoload them into every
+    // request's alloptions/object cache (WP-04).
+    add_option('riseai_token', '', '', 'no');
+    add_option('riseai_refresh_token', '', '', 'no');
+    add_option('riseai_token_expires', '', '', 'no');
     add_option('riseai_workspace_id', '', '', 'yes');
     add_option('riseai_workspace_name', '', '', 'yes');
     add_option('riseai_site_token', '', '', 'yes');
@@ -116,6 +118,20 @@ function rise_ai_activate() {
 
 register_uninstall_hook(__FILE__, 'rise_ai_uninstall');
 function rise_ai_uninstall() {
+    // On multisite the hook runs once for the whole network: clean every
+    // site, not just the main one (WP-06).
+    if (is_multisite() && function_exists('get_sites')) {
+        foreach (get_sites(['fields' => 'ids', 'number' => 0]) as $blog_id) {
+            switch_to_blog((int) $blog_id);
+            rise_ai_uninstall_site();
+            restore_current_blog();
+        }
+        return;
+    }
+    rise_ai_uninstall_site();
+}
+
+function rise_ai_uninstall_site() {
     $api_url = rtrim(RISE_AI_API_URL, '/');
     $workspace_id = get_option('riseai_workspace_id');
     $token = get_option('riseai_token');
@@ -159,7 +175,29 @@ function rise_ai_uninstall() {
     delete_option('riseai_integration_type');
     delete_option('riseai_site_mismatch');
 
+    rise_ai_revoke_woocommerce_keys();
     rise_ai_delete_order_meta();
+}
+
+/**
+ * Delete the WooCommerce REST keys this site granted to RISE AI. WooCommerce
+ * describes them as "RISE AI - API read_write (created on ...)", starting
+ * with the app_name RISE AI asks for, and leaves them active after the
+ * plugin is disconnected or removed (WP-06).
+ */
+function rise_ai_revoke_woocommerce_keys() {
+    global $wpdb;
+
+    $table = $wpdb->prefix . 'woocommerce_api_keys';
+    // WooCommerce may be inactive or never installed on this site.
+    if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) !== $table) {
+        return;
+    }
+
+    $wpdb->query($wpdb->prepare(
+        "DELETE FROM {$table} WHERE description LIKE %s",
+        $wpdb->esc_like('RISE AI ') . '%'
+    ));
 }
 
 /**

@@ -136,9 +136,11 @@ class Rise_AI_API_Client {
         $this->refresh_token = $refresh_token;
         $this->token_expires = time() + $expires_in;
 
-        update_option('riseai_token', $token);
-        update_option('riseai_refresh_token', $refresh_token);
-        update_option('riseai_token_expires', $this->token_expires);
+        // autoload=false: these are the merchant's account-wide session, so
+        // keep them out of alloptions and the object cache (WP-04).
+        update_option('riseai_token', $token, false);
+        update_option('riseai_refresh_token', $refresh_token, false);
+        update_option('riseai_token_expires', $this->token_expires, false);
     }
 
     public function clear_tokens() {

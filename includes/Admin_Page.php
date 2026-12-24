@@ -18,6 +18,23 @@ class Rise_AI_Admin_Page {
         add_action('admin_post_rise_ai_chat_select_workspace', [$this, 'handle_select_workspace']);
         add_action('admin_post_rise_ai_chat_disconnect', [$this, 'handle_disconnect']);
         add_filter('admin_body_class', [$this, 'add_body_class']);
+        add_action('in_admin_header', [$this, 'hide_other_notices'], PHP_INT_MAX);
+    }
+
+    /**
+     * Keep notices from other plugins and themes off the RISEAssist screen.
+     * Only this screen is affected; they still show everywhere else in admin.
+     */
+    public function hide_other_notices() {
+        $screen = get_current_screen();
+        if (!$screen || $screen->id !== 'toplevel_page_rise-ai-chat') {
+            return;
+        }
+        foreach (['admin_notices', 'all_admin_notices', 'user_admin_notices', 'network_admin_notices'] as $hook) {
+            remove_all_actions($hook);
+        }
+        // Our own warning about the old plugin must stay.
+        add_action('admin_notices', 'rise_ai_legacy_plugin_notice');
     }
 
     public function add_body_class($classes) {
@@ -782,6 +799,44 @@ class Rise_AI_Admin_Page {
         ];
     }
 
+    /**
+     * Stores a message for the current user's next page load and returns the
+     * URL to redirect to. Keeps free text out of admin URLs (WP-05).
+     */
+    private function with_notice($type, $message, $url) {
+        set_transient(
+            'riseai_notice_' . get_current_user_id(),
+            ['type' => $type === 'error' ? 'error' : 'success', 'message' => (string) $message],
+            5 * MINUTE_IN_SECONDS
+        );
+        return add_query_arg('notice', '1', $url);
+    }
+
+    /** @return array{0: string, 1: string} error and success text */
+    private function take_notice() {
+        $key = 'riseai_notice_' . get_current_user_id();
+        $notice = get_transient($key);
+        if (!is_array($notice)) {
+            return ['', ''];
+        }
+        delete_transient($key);
+        $message = sanitize_text_field($notice['message'] ?? '');
+        return ($notice['type'] ?? '') === 'error' ? [$message, ''] : ['', $message];
+    }
+
+    /**
+     * The sign-in verification token stays on the server, keyed by user,
+     * instead of in the admin URL (browser history, logs) (WP-05).
+     */
+    private function remember_verification_token($token) {
+        set_transient('riseai_otp_' . get_current_user_id(), (string) $token, 10 * MINUTE_IN_SECONDS);
+    }
+
+    private function recall_verification_token() {
+        $token = get_transient('riseai_otp_' . get_current_user_id());
+        return is_string($token) ? $token : '';
+    }
+
     public function render_admin_page() {
         $this->refresh_remote_connection_state();
 
@@ -791,8 +846,9 @@ class Rise_AI_Admin_Page {
         // its own nonce before changing anything.
         // phpcs:disable WordPress.Security.NonceVerification.Recommended
         $pair_code = isset($_GET['pair']) ? sanitize_text_field(wp_unslash($_GET['pair'])) : '';
-        $error = isset($_GET['error']) ? sanitize_text_field(wp_unslash($_GET['error'])) : '';
-        $success = isset($_GET['success']) ? sanitize_text_field(wp_unslash($_GET['success'])) : '';
+        // Messages come from this user's last action, never from the URL, so
+        // a link can't show made-up text in a RISE AI alert (WP-05).
+        list($error, $success) = $this->take_notice();
         $step = isset($_GET['step']) ? sanitize_text_field(wp_unslash($_GET['step'])) : '';
         // phpcs:enable WordPress.Security.NonceVerification.Recommended
         $integration_type = get_option('riseai_integration_type', 'wordpress');
@@ -949,7 +1005,7 @@ class Rise_AI_Admin_Page {
                                 <div class="fsc-row justify-start">
                                     <div class="rise-ai-glass fsc-chip-col rise-ai-anim from-left delay-300">
                                         <span class="fsc-chip-title">Turn conversations into bookings &amp; sales</span>
-                                        <span class="fsc-chip-desc">RISE AI replies instantly, qualifies leads, and converts customer chats into real revenue — automatically.</span>
+                                        <span class="fsc-chip-desc">RISE AI replies instantly, qualifies leads, and converts customer chats into real revenue, automatically.</span>
                                     </div>
                                 </div>
 
@@ -1027,6 +1083,18 @@ class Rise_AI_Admin_Page {
                                        maxlength="32"
                                        style="text-transform:uppercase;letter-spacing:0.08em;">
                             </div>
+                            <?php if ($pair_code): ?>
+                                <?php // A code in the link could come from anyone (WP-05): ask before connecting. ?>
+                                <p class="rise-ai-subheading" style="margin-bottom:12px;">
+                                    This code was filled in from a link. Only connect if you
+                                    created it yourself in your own RISE AI workspace: this
+                                    site's chats and store data will go to that workspace.
+                                </p>
+                                <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:16px;">
+                                    <input type="checkbox" name="confirm_link_code" value="1" required>
+                                    <span>I created this pairing code in my RISE AI account.</span>
+                                </label>
+                            <?php endif; ?>
                             <button type="submit" class="rise-ai-btn rise-ai-btn-primary">Connect site</button>
                         </form>
                         <p class="rise-ai-signup-hint" style="margin-top:20px;">
@@ -1084,8 +1152,7 @@ class Rise_AI_Admin_Page {
 
                     <?php elseif ($view === 'otp'): ?>
                         <!-- ── Two-Factor view ── -->
-                        <?php // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only token carried from the sign-in redirect.
-                        $verification_token = isset($_GET['token']) ? sanitize_text_field(wp_unslash($_GET['token'])) : ''; ?>
+                        <?php $verification_token = $this->recall_verification_token(); ?>
                         <div class="mb-8">
                             <h1 class="rise-ai-heading">Two-Factor Authentication</h1>
                             <p class="rise-ai-subheading">Enter the verification code sent to your email.</p>
@@ -1239,8 +1306,7 @@ class Rise_AI_Admin_Page {
             : '';
 
         if (!$code) {
-            wp_safe_redirect(add_query_arg(
-                'error',
+            wp_safe_redirect($this->with_notice('error',
                 'Enter the pairing code shown in RISE AI',
                 admin_url('admin.php?page=rise-ai-chat&step=pair')
             ));
@@ -1258,8 +1324,7 @@ class Rise_AI_Admin_Page {
 
         if (isset($result['error']) || empty($result['site_token'])) {
             $message = $this->api_error_message($result, 'That pairing code could not be used');
-            wp_safe_redirect(add_query_arg(
-                'error',
+            wp_safe_redirect($this->with_notice('error',
                 $message,
                 admin_url('admin.php?page=rise-ai-chat&step=pair')
             ));
@@ -1277,10 +1342,15 @@ class Rise_AI_Admin_Page {
         );
         update_option('riseai_last_heartbeat', time());
         delete_option('riseai_site_mismatch');
+        // A paired site works off its scoped site token. Drop any account-wide
+        // session left over from the legacy email/password login (WP-04).
+        $this->api_client->clear_tokens();
 
-        wp_safe_redirect(add_query_arg(
-            'success',
-            'Site connected successfully!',
+        $connected_name = sanitize_text_field($result['workspace_name'] ?? '');
+        wp_safe_redirect($this->with_notice('success',
+            $connected_name
+                ? sprintf('Site connected to the "%s" workspace.', $connected_name)
+                : 'Site connected successfully!',
             admin_url('admin.php?page=rise-ai-chat')
         ));
         exit;
@@ -1317,7 +1387,7 @@ class Rise_AI_Admin_Page {
         $password = isset($_POST['password']) ? (string) wp_unslash($_POST['password']) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
         
         if (!$email || !$password) {
-            wp_safe_redirect(add_query_arg('error', 'Email and password required', admin_url('admin.php?page=rise-ai-chat&step=login')));
+            wp_safe_redirect($this->with_notice('error', 'Email and password required', admin_url('admin.php?page=rise-ai-chat&step=login')));
             exit;
         }
         
@@ -1325,13 +1395,13 @@ class Rise_AI_Admin_Page {
         
         if (isset($result['requiresTwoFactorVerification']) && $result['requiresTwoFactorVerification']) {
             $token = $result['verificationToken'];
-            wp_safe_redirect(add_query_arg(['step' => 'otp', 'token' => $token], admin_url('admin.php?page=rise-ai-chat&step=login')));
+            $this->remember_verification_token($token);
+            wp_safe_redirect(add_query_arg('step', 'otp', admin_url('admin.php?page=rise-ai-chat&step=login')));
             exit;
         }
         
         if (isset($result['error'])) {
-            wp_safe_redirect(add_query_arg(
-                'error',
+            wp_safe_redirect($this->with_notice('error',
                 $this->api_error_message($result, 'Login failed'),
                 admin_url('admin.php?page=rise-ai-chat&step=login')
             ));
@@ -1348,7 +1418,7 @@ class Rise_AI_Admin_Page {
             exit;
         }
         
-        wp_safe_redirect(add_query_arg('error', 'Login failed', admin_url('admin.php?page=rise-ai-chat&step=login')));
+        wp_safe_redirect($this->with_notice('error', 'Login failed', admin_url('admin.php?page=rise-ai-chat&step=login')));
         exit;
     }
 
@@ -1363,20 +1433,21 @@ class Rise_AI_Admin_Page {
         $code = isset($_POST['code']) ? sanitize_text_field(wp_unslash($_POST['code'])) : '';
         
         if (!$verification_token || !$code) {
-            wp_safe_redirect(add_query_arg('error', 'Verification token and code required', admin_url('admin.php?page=rise-ai-chat&step=login')));
+            wp_safe_redirect($this->with_notice('error', 'Verification token and code required', admin_url('admin.php?page=rise-ai-chat&step=login')));
             exit;
         }
         
         $result = $this->api_client->confirm_otp($verification_token, $code);
+        if (!isset($result['error'])) {
+            delete_transient('riseai_otp_' . get_current_user_id());
+        }
         
         if (isset($result['error'])) {
-            wp_safe_redirect(add_query_arg(
-                [
-                    'error' => $this->api_error_message($result, 'Verification failed'),
-                    'step' => 'otp',
-                    'token' => $verification_token,
-                ],
-                admin_url('admin.php?page=rise-ai-chat&step=login')
+            $this->remember_verification_token($verification_token);
+            wp_safe_redirect($this->with_notice(
+                'error',
+                $this->api_error_message($result, 'Verification failed'),
+                add_query_arg('step', 'otp', admin_url('admin.php?page=rise-ai-chat&step=login'))
             ));
             exit;
         }
@@ -1391,7 +1462,7 @@ class Rise_AI_Admin_Page {
             exit;
         }
         
-        wp_safe_redirect(add_query_arg('error', 'Verification failed', admin_url('admin.php?page=rise-ai-chat&step=login')));
+        wp_safe_redirect($this->with_notice('error', 'Verification failed', admin_url('admin.php?page=rise-ai-chat&step=login')));
         exit;
     }
 
@@ -1405,8 +1476,7 @@ class Rise_AI_Admin_Page {
         $workspace_id = isset($_POST['workspace_id']) ? sanitize_text_field(wp_unslash($_POST['workspace_id'])) : '';
 
         if (!$workspace_id) {
-            wp_safe_redirect(add_query_arg(
-                'error',
+            wp_safe_redirect($this->with_notice('error',
                 'Please select a workspace',
                 admin_url('admin.php?page=rise-ai-chat&step=workspace')
             ));
@@ -1426,8 +1496,7 @@ class Rise_AI_Admin_Page {
         if ($error_message) {
             // Stay on the workspace step so the admin can pick another
             // workspace or fix the site connection.
-            wp_safe_redirect(add_query_arg(
-                'error',
+            wp_safe_redirect($this->with_notice('error',
                 $error_message,
                 admin_url('admin.php?page=rise-ai-chat&step=workspace')
             ));
@@ -1451,7 +1520,7 @@ class Rise_AI_Admin_Page {
         update_option('riseai_site_url', esc_url_raw($result['data']['site_url'] ?? $site_url));
         update_option('riseai_integration_type', 'wordpress');
 
-        wp_safe_redirect(add_query_arg('success', 'Connected successfully!', admin_url('admin.php?page=rise-ai-chat')));
+        wp_safe_redirect($this->with_notice('success', 'Connected successfully!', admin_url('admin.php?page=rise-ai-chat')));
         exit;
     }
 
@@ -1482,8 +1551,7 @@ class Rise_AI_Admin_Page {
             $already_gone = $status === 404;
             $token_rejected = in_array($status, [401, 403], true);
             if (!$already_gone && !$token_rejected && !empty($result['error'])) {
-                wp_safe_redirect(add_query_arg(
-                    'error',
+                wp_safe_redirect($this->with_notice('error',
                     $this->api_error_message(
                         $result,
                         'Rise AI could not confirm the disconnect. Check your connection and try again.'
@@ -1515,8 +1583,7 @@ class Rise_AI_Admin_Page {
                 $status = (int) ($result['_http_status'] ?? 0);
                 $removed = in_array($status, [401, 403, 404], true);
                 if (!$removed && !empty($result['error'])) {
-                    wp_safe_redirect(add_query_arg(
-                        'error',
+                    wp_safe_redirect($this->with_notice('error',
                         $this->api_error_message(
                             $result,
                             'Rise AI could not confirm the disconnect. Check your connection and try again.'
@@ -1539,9 +1606,12 @@ class Rise_AI_Admin_Page {
 
         $this->clear_local_connection();
         $this->api_client->clear_tokens();
+        // The store's WooCommerce keys for RISE AI go with the connection.
+        if (function_exists('rise_ai_revoke_woocommerce_keys')) {
+            rise_ai_revoke_woocommerce_keys();
+        }
 
-        wp_safe_redirect(add_query_arg(
-            'success',
+        wp_safe_redirect($this->with_notice('success',
             $notice ?: 'Disconnected successfully!',
             admin_url('admin.php?page=rise-ai-chat')
         ));
